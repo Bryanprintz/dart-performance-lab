@@ -311,48 +311,98 @@ export function trend(units, metric = 'avg3') {
 /* =====================================================================
    A-Game-Einschätzung
    ===================================================================== */
-export function aGame(allUnits, today = todayStr()) {
-  const units = allUnits.filter((u) => isNum(u.avg3));
+/**
+ * A-Game = Durchschnitt deiner besten Leistungen: das Beste, was du spielen kannst –
+ * nicht konstant, aber wiederholbar. Grundlage sind die besten Einheiten (Scolia-Tage bzw.
+ * manuelle Spiele) der letzten 180 Tage: die besten 20 %, mindestens 3, höchstens 20,
+ * nach Darts gewichtet. Einheiten mit sehr wenigen Darts zählen nicht (Zufallstreffer).
+ * Zusätzlich, sofern erfasst: Leg-A-Game = Durchschnitt der besten 20 Legs.
+ */
+export const AGAME = { share: 0.2, minTop: 3, maxTop: 20, minDarts: 45, zone: 0.96, legTop: 20, legMin: 30 };
+
+export function aGameTopCount(n) {
+  return Math.max(AGAME.minTop, Math.min(AGAME.maxTop, Math.round(n * AGAME.share)));
+}
+
+function topMean(pool) {
+  const n = aGameTopCount(pool.length);
+  const top = [...pool].sort((a, b) => b.avg3 - a.avg3).slice(0, n);
+  const w = wavg(top, 'avg3', (u) => u.darts);
+  return { value: w?.value ?? mean(top.map((u) => u.avg3)), top };
+}
+
+/** Einzel-Legs mit berechenbarem Average aus manuell erfassten Spielen. */
+export function legAverages(games = []) {
+  const out = [];
+  for (const g of games) {
+    const mode = isNum(g.mode) ? g.mode : null;
+    for (const l of g.legs || []) {
+      if (!l) continue;
+      const p = legPoints(l, mode), d = legDarts(l);
+      if (isNum(p) && isNum(d) && d >= 9) out.push({ date: g.date, gameId: g.id, avg3: (p / d) * 3, darts: d, won: l.won === true });
+    }
+  }
+  return out;
+}
+
+export function aGame(allUnits, today = todayStr(), { games = [] } = {}) {
+  const units = allUnits.filter((u) => isNum(u.avg3) && (!isNum(u.darts) || u.darts >= AGAME.minDarts));
   let pool = units.filter((u) => u.date >= addDays(today, -179));
   let windowLabel = 'letzte 180 Tage';
   if (pool.length < 8) { pool = units; windowLabel = 'gesamter Zeitraum'; }
   if (pool.length < MIN.aGame) return { ok: false, n: pool.length, need: MIN.aGame };
+
   const dartsKnown = pool.filter((u) => isNum(u.darts)).map((u) => u.darts);
   const medW = dartsKnown.length ? median(dartsKnown) : 1;
   const w = pool.map((u) => (isNum(u.darts) ? u.darts : medW));
   const vals = pool.map((u) => u.avg3);
-  const A = wPercentile(vals, w, 0.85), B = wPercentile(vals, w, 0.5), C = wPercentile(vals, w, 0.15);
+  const { value: A, top } = topMean(pool);
+  const B = wPercentile(vals, w, 0.5), C = wPercentile(vals, w, 0.15);
+  const zone = A * AGAME.zone; // „A-Zone“: höchstens 4 % unter dem A-Game
 
   const recent = units.slice(-5);
   const cur = wavg(recent, 'avg3', (u) => u.darts);
   const last10 = units.slice(-10);
-  const aHits = last10.filter((u) => u.avg3 >= A).length;
+  const aHits = last10.filter((u) => u.avg3 >= zone).length;
   const ratio = cur ? cur.value / A : null;
 
-  // A-Level-Trend: erste vs. zweite Hälfte des Pools
-  let aTrend = null;
+  // Wird das A-Game häufiger erreicht? Anteil der Einheiten in der A-Zone: ältere vs. neuere Hälfte
+  let aTrend = null, freq = null;
   if (pool.length >= 12) {
     const half = Math.floor(pool.length / 2);
     const p1 = pool.slice(0, half), p2 = pool.slice(half);
-    const a1 = wPercentile(p1.map((u) => u.avg3), p1.map((u) => (isNum(u.darts) ? u.darts : medW)), 0.85);
-    const a2 = wPercentile(p2.map((u) => u.avg3), p2.map((u) => (isNum(u.darts) ? u.darts : medW)), 0.85);
+    const a1 = topMean(p1).value, a2 = topMean(p2).value;
     aTrend = { before: a1, after: a2, diff: a2 - a1 };
+    const r1 = p1.filter((u) => u.avg3 >= zone).length / p1.length;
+    const r2 = p2.filter((u) => u.avg3 >= zone).length / p2.length;
+    freq = { before: r1 * 100, after: r2 * 100, diff: (r2 - r1) * 100 };
   }
-  const f9 = pool.filter((u) => isNum(u.first9));
-  const co = pool.filter((u) => isNum(u.coRate) || (isNum(u.coHits) && isNum(u.coAtt) && u.coAtt > 0));
-  const aF9 = f9.length >= MIN.aGame ? wPercentile(f9.map((u) => u.first9), f9.map((u) => u.f9w || 1), 0.85) : null;
-  const aCo = co.length >= MIN.aGame ? wPercentile(co.map((u) => (isNum(u.coHits) && u.coAtt ? (u.coHits / u.coAtt) * 100 : u.coRate)), co.map((u) => u.coW || 1), 0.85) : null;
+
+  // First 9 & Checkout an deinen A-Game-Tagen
+  const f9 = top.filter((u) => isNum(u.first9));
+  const aF9 = f9.length ? wavg(f9, 'first9', (u) => u.darts)?.value ?? null : null;
+  const coVals = top.map((u) => ({ u, r: isNum(u.coHits) && u.coAtt > 0 ? (u.coHits / u.coAtt) * 100 : u.coRate })).filter((x) => isNum(x.r));
+  const aCo = coVals.length ? mean(coVals.map((x) => x.r)) : null;
+
+  // Leg-A-Game (nur mit genügend erfassten Einzel-Legs)
+  let legs = null;
+  const legPool = legAverages(games).filter((l) => l.date >= addDays(today, -179));
+  if (legPool.length >= AGAME.legMin) {
+    const best = [...legPool].sort((a, b) => b.avg3 - a.avg3).slice(0, AGAME.legTop);
+    const recentLegs = [...legPool].sort((a, b) => a.date.localeCompare(b.date)).slice(-20);
+    legs = { A: mean(best.map((l) => l.avg3)), n: legPool.length, top: best.length, recent: mean(recentLegs.map((l) => l.avg3)) };
+  }
 
   let level, title;
   const c = cur?.value;
-  if (c >= A * 0.98) { level = 'a'; title = 'Du spielst auf A-Game-Niveau'; }
+  if (c >= zone) { level = 'a'; title = 'Du spielst auf A-Game-Niveau'; }
   else if (c >= B) { level = 'b'; title = 'Solides B-Game'; }
   else if (c >= C) { level = 'c'; title = 'Unter deinem Normalniveau'; }
   else { level = 'low'; title = 'Formtief'; }
 
   return {
-    ok: true, A, B, C, aF9, aCo, current: c, currentN: recent.length, ratio, aHits, aHitsN: last10.length,
-    aTrend, n: pool.length, windowLabel, level, title, gap: A - c,
+    ok: true, A, B, C, zone, aF9, aCo, current: c, currentN: recent.length, ratio, aHits, aHitsN: last10.length,
+    aTrend, freq, top, topN: top.length, legs, n: pool.length, windowLabel, level, title, gap: A - c,
   };
 }
 

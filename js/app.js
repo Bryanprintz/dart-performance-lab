@@ -9,10 +9,11 @@ import * as exercises from './views/exercises.js';
 import * as profile from './views/profile.js';
 import * as importView from './views/importView.js';
 import * as report from './views/report.js';
+import * as screenshotView from './views/screenshotView.js';
 import { h, icon } from './ui/ui.js';
 import { initCloud } from './sync/cloud.js';
 
-window.DPL_VERSION = '1.1.0';
+window.DPL_VERSION = '1.2.0';
 
 const NAV = [
   { id: 'home', label: 'Start', icon: 'home' },
@@ -49,6 +50,7 @@ function resolve({ seg, query }) {
     case 'plan': return { tab: 'training', view: training.renderPlan, ctx: { params: [b], query } };
     case 'profile': return { tab: 'profile', view: profile.render, ctx: { query } };
     case 'import': return { tab: 'profile', view: importView.render, ctx: { query } };
+    case 'screenshot': return { tab: 'games', view: screenshotView.render, ctx: { query } };
     case 'report': return { tab: null, view: report.render, ctx: { params: [b], query } };
     default: return { tab: 'home', view: home.render, ctx: { query } };
   }

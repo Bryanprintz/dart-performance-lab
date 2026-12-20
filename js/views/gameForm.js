@@ -17,9 +17,25 @@ export async function render(root, { params, query }) {
     format: 'legs', bestOf: data.settings.defaultBestOf || null, stats: {}, legs: [], inScolia: false,
     setupId: data.setups.find((x) => x.active)?.id || null,
   };
-  let mode = query.legs || (editing && (editing.legs?.length || editing.venue || isNum(editing.stats?.s60))) ? 'detail' : 'quick';
+  // Vorbelegung aus einem eingelesenen Screenshot
+  let fromShot = false;
+  if (!editing && query.prefill) {
+    try {
+      const p = JSON.parse(sessionStorage.getItem('dpl-prefill') || 'null');
+      if (p) {
+        Object.assign(g, p.game || {});
+        g.stats = { ...(p.stats || {}) };
+        if (p.notes) g.notes = p.notes;
+        fromShot = true;
+      }
+    } catch { /* ungültige Vorbelegung ignorieren */ }
+    sessionStorage.removeItem('dpl-prefill');
+  }
+  let mode = query.legs || (fromShot && (isNum(g.stats.darts) || isNum(g.stats.bestLeg) || isNum(g.stats.s140))) || (editing && (editing.legs?.length || editing.venue || isNum(editing.stats?.s60))) ? 'detail' : 'quick';
 
   root.append(pageHeader(editing ? 'Spiel bearbeiten' : 'Spiel erfassen', { back: editing ? `#/games/${editing.id}` : '#/games' }));
+  if (fromShot) root.append(h('div', { class: 'note' }, icon('info', 16), h('span', {}, 'Werte aus dem Screenshot übernommen. Bitte prüfen und ergänzen (z. B. Kategorie und Gegner), dann speichern.')));
+  else if (!editing) root.append(h('div', { class: 'row gap mb' }, btn('Aus Screenshot einlesen', { small: true, iconName: 'image', onClick: () => (location.hash = '#/screenshot') })));
   const form = h('form', { class: `game-form mode-${mode}`, novalidate: true });
   root.append(segmented([{ value: 'quick', label: 'Schnellerfassung' }, { value: 'detail', label: 'Detaillierte Erfassung' }], mode, (v) => { mode = v; form.className = `game-form mode-${v}`; }), form);
 

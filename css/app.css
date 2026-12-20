@@ -427,3 +427,15 @@ body.report-mode .main { padding-left: 14px; }
 .sync-pill.error { color: var(--bad); background: rgba(239,68,68,.12); }
 .sync-pill.offline { color: var(--warn); background: rgba(245,158,11,.12); }
 .fail-text { color: var(--bad); }
+/* Screenshot einlesen */
+.dropzone.over { border-color: var(--accent); background: rgba(16,185,129,.22); }
+.mb { margin-bottom: 12px; }
+.shot-layout { display: flex; gap: 14px; align-items: flex-start; }
+.shot-preview { width: 120px; max-height: 240px; object-fit: contain; border-radius: 10px; border: 1px solid var(--line); background: #000; flex: none; }
+.ocr-status { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.progress-bar { height: 100%; background: var(--accent); border-radius: 99px; transition: width .2s; }
+.spinner { width: 16px; height: 16px; border: 2px solid rgba(255,255,255,.2); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; flex: none; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.ocr-text { white-space: pre-wrap; font-size: 12px; max-height: 260px; overflow: auto; background: rgba(255,255,255,.04); padding: 10px; border-radius: 10px; }
+details summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+.dropzone .btn .icon { color: inherit; }

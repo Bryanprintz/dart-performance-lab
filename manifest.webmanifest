@@ -18,6 +18,13 @@
   ],
   "shortcuts": [
     { "name": "Spiel erfassen", "url": "./index.html#/games/new" },
+    { "name": "Screenshot einlesen", "url": "./index.html#/screenshot" },
     { "name": "Scolia-Import", "url": "./index.html#/import" }
-  ]
+  ],
+  "share_target": {
+    "action": "./share-target",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": { "files": [{ "name": "image", "accept": ["image/*"] }] }
+  }
 }

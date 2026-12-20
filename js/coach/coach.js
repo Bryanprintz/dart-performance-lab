@@ -90,10 +90,10 @@ export function runCoach(data, today = todayStr()) {
   }
 
   // 6) Form / A-Game
-  const ag = aGame(all, today);
+  const ag = aGame(all, today, { games: data.games });
   res.aGame = ag;
   if (ag.ok) {
-    const ev = [`A-Game (Top 15 %): ${fmt(ag.A, 1)}`, `Normalniveau (Median): ${fmt(ag.B, 1)}`, `Aktuell (letzte ${ag.currentN} Einheiten): ${fmt(ag.current, 1)}`];
+    const ev = [`A-Game (Ø deiner ${ag.topN} besten Einheiten): ${fmt(ag.A, 1)}`, `Normalniveau (Median): ${fmt(ag.B, 1)}`, `Aktuell (letzte ${ag.currentN} Einheiten): ${fmt(ag.current, 1)}`];
     if (ag.level === 'low') add({ id: 'form-low', type: 'warning', title: 'Mögliches Formtief', text: 'Deine letzten Einheiten liegen unter deinem üblichen Niveau. Fokus auf Rhythmus und kurze, qualitativ hochwertige Einheiten statt Umfang.', evidence: ev, score: 1.5 });
     else if (ag.level === 'a') add({ id: 'form-a', type: 'improvement', title: 'Du bist in Topform', text: 'Deine letzten Einheiten liegen auf A-Game-Niveau.', evidence: ev, score: 1 });
   }

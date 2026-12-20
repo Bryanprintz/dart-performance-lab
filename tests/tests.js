@@ -8,6 +8,8 @@ import { runCoach, buildReport } from '../js/coach/coach.js';
 import { generatePlan } from '../js/training/planner.js';
 import { evaluateGoal } from '../js/core/goals.js';
 import { syncOnce, memoryRemote, resetSyncState, getSyncState } from '../js/sync/engine.js';
+import { aGameTopCount, legAverages } from '../js/core/stats.js';
+import { parseStats, toGameValues } from '../js/import/ocr.js';
 import { saveSettings } from '../js/core/repo.js';
 
 useDatabase('dpl-test-' + Date.now());
@@ -343,6 +345,55 @@ await test('sync', async () => {
   ok(gA.id === (await loadAll()).games[0].id, 'Spiel-ID bleibt geräteübergreifend gleich');
   await db.deleteDatabase(B);
   await on(A); await db.deleteDatabase(A);
+});
+
+section('A-Game aus besten Leistungen');
+await test('agame', async () => {
+  ok(aGameTopCount(5) === 3 && aGameTopCount(28) === 6 && aGameTopCount(60) === 12 && aGameTopCount(500) === 20, 'Anzahl bester Einheiten: 20 %, mind. 3, höchstens 20');
+  // 30 Tage mit bekannten Averages (je 100 Darts) → Top 6 = 60..55
+  const units = Array.from({ length: 30 }, (_, i) => ({ date: `2026-11-${String(i + 1).padStart(2, '0')}`, time: '', avg3: 31 + i, darts: 100 }));
+  const ag = aGame(units, '2026-11-30');
+  ok(ag.ok && near(ag.A, (60 + 59 + 58 + 57 + 56 + 55) / 6) && ag.topN === 6, `A-Game = Ø der 6 besten Tage: ${ag.A}`);
+  ok(ag.B < ag.A && ag.C < ag.B, 'Normal- und Schwachniveau darunter');
+  ok(ag.level === 'a' && ag.freq && ag.freq.after > ag.freq.before, `Steigende Form: in der A-Zone ${ag.freq.before.toFixed(0)} % → ${ag.freq.after.toFixed(0)} %`);
+  const withFluke = [...units, { date: '2026-11-15', time: '9', avg3: 95, darts: 21 }];
+  ok(near(aGame(withFluke, '2026-11-30').A, ag.A), 'Einheiten unter 45 Darts (Zufallstreffer) zählen nicht');
+  // Gewichtung nach Darts
+  const wUnits = units.map((u, i) => (i === 29 ? { ...u, darts: 400 } : u));
+  ok(aGame(wUnits, '2026-11-30').A > ag.A, 'Beste Einheit mit mehr Darts zählt stärker');
+  // Leg-A-Game
+  const legs = Array.from({ length: 40 }, (_, i) => ({ won: true, darts: 12 + i }));
+  const games = [{ id: 'lg', date: '2026-11-20', mode: 501, legs }];
+  const la = legAverages(games);
+  ok(la.length === 40 && near(la[0].avg3, (501 / 12) * 3), 'Leg-Averages aus gewonnenen Legs (Darts)');
+  const ag2 = aGame(units, '2026-11-30', { games });
+  const best20 = la.map((l) => l.avg3).sort((a, b) => b - a).slice(0, 20);
+  ok(ag2.legs && near(ag2.legs.A, best20.reduce((s, v) => s + v, 0) / 20), `Leg-A-Game = Ø der 20 besten Legs: ${ag2.legs?.A.toFixed(1)}`);
+  ok(!aGame(units, '2026-11-30', { games: [{ id: 'x', date: '2026-11-20', mode: 501, legs: legs.slice(0, 10) }] }).legs, 'Leg-A-Game erst ab 30 erfassten Legs');
+});
+
+section('Screenshot-Erkennung (Auslesen des Textes)');
+await test('ocr', async () => {
+  const single = 'SCOLIA\n18.12.2026\n3-Dart Average 52,34\nFirst 9 Avg 61.2\nCheckout 25% (3/12)\n180s 2\nHighest Finish 96\nDarts thrown 312\nBest Leg 15';
+  const p1 = parseStats(single);
+  const v1 = toGameValues(p1);
+  ok(v1.stats.avg3 === 52.34 && v1.stats.first9 === 61.2, 'Average und First 9 (Dezimalkomma)');
+  ok(v1.stats.checkoutPct === 25 && v1.stats.doublesHit === 3 && v1.stats.doubleAttempts === 12, 'Checkout mit Doppeln 3/12');
+  ok(v1.stats.s180 === 2 && v1.stats.highFinish === 96 && v1.stats.darts === 312 && v1.stats.bestLeg === 15, '180er, Finish, Darts, bestes Leg');
+  ok(v1.game.date === '2026-12-18' && p1.scolia && !p1.twoCol, 'Datum und Scolia erkannt');
+  const two = '18.12.2026 501 Double Out\nPlayer A 3 - 2 Player B\n54.21 3-DART AVG 48.90\n62.0 FIRST 9 AVG 55.3\n33.3% CHECKOUT % 20.0%\n1 180s 0\n121 HIGHEST FINISH 64';
+  const p2 = parseStats(two);
+  const L = toGameValues(p2, 'left'), R = toGameValues(p2, 'right');
+  ok(p2.twoCol && L.stats.avg3 === 54.21 && R.stats.avg3 === 48.9, 'Zwei Spieler: Spalten getrennt');
+  ok(L.game.legsWon === 3 && L.game.legsLost === 2 && R.game.legsWon === 2 && R.game.legsLost === 3, 'Legs-Ergebnis passend zur gewählten Seite');
+  ok(L.stats.first9 === 62 && L.stats.checkoutPct === 33.3 && L.stats.s180 === 1 && R.stats.highFinish === 64 && L.game.mode === 501, 'Weitere Werte und Spielmodus');
+  const tiles = parseStats('Average\n55,8\nCheckout\n31%\n180\n4');
+  const vt = toGameValues(tiles);
+  ok(vt.stats.avg3 === 55.8 && vt.stats.checkoutPct === 31 && vt.stats.s180 === 4, 'Kachel-Layout: Wert unter der Bezeichnung');
+  ok(toGameValues(parseStats('3 dart avg 5O.3')).stats.avg3 === 50.3, 'OCR-Verwechslung O → 0 korrigiert');
+  ok(toGameValues(parseStats('Highest finish 171')).stats.highFinish === undefined, 'Finish über 170 wird verworfen');
+  ok(toGameValues(parseStats('Average 250')).stats.avg3 === undefined, 'Average über 180 wird verworfen');
+  ok(Object.keys(toGameValues(parseStats('Hallo Welt\nkeine Zahlen')).stats).length === 0, 'Text ohne Statistik → keine Werte');
 });
 
 document.getElementById('summary').innerHTML = `<span class="${fail ? 'fail' : 'pass'}">${pass} bestanden, ${fail} fehlgeschlagen${skipped ? `, ${skipped} übersprungen` : ''}</span>`;

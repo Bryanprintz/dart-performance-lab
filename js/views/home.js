@@ -14,7 +14,7 @@ export async function render(root) {
   const name = data.settings.profile.name;
   root.append(pageHeader(name ? `Hallo ${name}` : 'Dart Performance Lab', {
     sub: 'Dein Leistungsüberblick',
-    actions: [iconBtn('upload', 'Scolia-CSV importieren', () => (location.hash = '#/import')), iconBtn('plus', 'Spiel erfassen', () => (location.hash = '#/games/new'))],
+    actions: [iconBtn('upload', 'Scolia-CSV importieren', () => (location.hash = '#/import')), iconBtn('image', 'Screenshot einlesen', () => (location.hash = '#/screenshot')), iconBtn('plus', 'Spiel erfassen', () => (location.hash = '#/games/new'))],
   }));
 
   if (!all.length) {
@@ -27,16 +27,23 @@ export async function render(root) {
   }
 
   const today = todayStr();
-  const ag = aGame(all, today);
+  const ag = aGame(all, today, { games: data.games });
 
   // ---------- A-Game ----------
   if (ag.ok) {
     const ringColor = ag.level === 'a' ? COLORS.accent : ag.level === 'b' ? '#34d399' : ag.level === 'c' ? COLORS.amber : COLORS.bad;
-    const text = `Dein A-Game – das Niveau deiner besten 15 % (nach Darts gewichtet, ${ag.windowLabel}) – liegt bei ${fmt(ag.A, 1)}. ` +
+    const text = `Dein A-Game ist der Durchschnitt deiner ${ag.topN} besten Einheiten (${ag.windowLabel}, nach Darts gewichtet): ${fmt(ag.A, 1)}. ` +
+      `Das ist dein bestes Niveau – nicht konstant, aber wiederholbar. ` +
       `In deinen letzten ${ag.currentN} Einheiten spielst du im Schnitt ${fmt(ag.current, 1)}, also ${fmt(ag.ratio * 100, 0)} % davon` +
       (ag.gap > 0 ? ` (${fmt(ag.gap, 1)} Punkte Abstand).` : '.') +
-      ` A-Game-Niveau hast du in ${ag.aHits} der letzten ${ag.aHitsN} Einheiten erreicht.`;
-    const trendTxt = ag.aTrend ? (ag.aTrend.diff >= 0.5 ? `Dein A-Game ist gewachsen: ${fmt(ag.aTrend.before, 1)} → ${fmt(ag.aTrend.after, 1)}.` : ag.aTrend.diff <= -0.5 ? `Dein A-Game ist gesunken: ${fmt(ag.aTrend.before, 1)} → ${fmt(ag.aTrend.after, 1)}.` : 'Dein A-Game-Niveau ist stabil.') : null;
+      ` In der A-Zone (ab ${fmt(ag.zone, 1)}) warst du in ${ag.aHits} der letzten ${ag.aHitsN} Einheiten.`;
+    const parts = [];
+    if (ag.freq) parts.push(ag.freq.diff >= 5 ? `Du erreichst dein A-Game immer öfter: ${fmt(ag.freq.before, 0)} % → ${fmt(ag.freq.after, 0)} % deiner Einheiten in der A-Zone.`
+      : ag.freq.diff <= -5 ? `Du erreichst dein A-Game seltener: ${fmt(ag.freq.before, 0)} % → ${fmt(ag.freq.after, 0)} % deiner Einheiten in der A-Zone.`
+      : `Du erreichst dein A-Game etwa gleich oft (${fmt(ag.freq.after, 0)} % deiner Einheiten).`);
+    if (ag.aTrend) parts.push(ag.aTrend.diff >= 0.5 ? `Dein Spitzenniveau steigt: ${fmt(ag.aTrend.before, 1)} → ${fmt(ag.aTrend.after, 1)}.` : ag.aTrend.diff <= -0.5 ? `Dein Spitzenniveau sinkt: ${fmt(ag.aTrend.before, 1)} → ${fmt(ag.aTrend.after, 1)}.` : 'Dein Spitzenniveau ist stabil.');
+    const trendTxt = parts.length ? parts.join(' ') : null;
+    const topList = [...ag.top].sort((a, b) => b.avg3 - a.avg3).map((u) => `${fmtDate(u.date)} ${fmt(u.avg3, 1)}`).join(' · ');
     root.append(h('section', { class: `card agame level-${ag.level}` },
       h('div', { class: 'agame-top' },
         h('div', { class: 'agame-ring', html: ring(ag.ratio, { size: 128, color: ringColor, label: fmt(ag.current, 1), sub: 'aktuell' }) }),
@@ -47,10 +54,12 @@ export async function render(root) {
             level('A-Game', ag.A, 'a'), level('Normal (B)', ag.B, 'b'), level('Schwach (C)', ag.C, 'c')))),
       h('p', { class: 'agame-text' }, text),
       trendTxt ? h('p', { class: 'agame-text muted' }, trendTxt) : null,
-      (isNum(ag.aF9) || isNum(ag.aCo)) ? h('div', { class: 'row gap wrap' },
-        isNum(ag.aF9) ? badge(`A-Game First 9: ${fmt(ag.aF9, 1)}`) : null,
-        isNum(ag.aCo) ? badge(`A-Game Checkout: ${fmt(ag.aCo, 1)} %`) : null) : null,
-      h('div', { class: 'foot-note' }, `Grundlage: ${ag.n} Einheiten (Scolia-Tage und manuelle Spiele).`)));
+      (isNum(ag.aF9) || isNum(ag.aCo) || ag.legs) ? h('div', { class: 'row gap wrap' },
+        isNum(ag.aF9) ? badge(`First 9 an A-Tagen: ${fmt(ag.aF9, 1)}`) : null,
+        isNum(ag.aCo) ? badge(`Checkout an A-Tagen: ${fmt(ag.aCo, 1)} %`) : null,
+        ag.legs ? badge(`Leg-A-Game (beste ${ag.legs.top} Legs): ${fmt(ag.legs.A, 1)}`) : null) : null,
+      h('div', { class: 'foot-note' }, `Deine besten Einheiten: ${topList}. Grundlage: ${ag.n} Einheiten mit mind. 45 Darts (Scolia-Tage und manuelle Spiele)` +
+        (ag.legs ? `, dazu ${ag.legs.n} erfasste Einzel-Legs (letzte 20 Legs: Ø ${fmt(ag.legs.recent, 1)}).` : '. Erfasst du Spiele mit einzelnen Legs, kommt ein Leg-A-Game aus deinen besten 20 Legs dazu.'))));
   } else {
     root.append(card('Einschätzung A-Game', h('p', { class: 'muted' }, `Für eine A-Game-Einschätzung werden mindestens ${ag.need} Einheiten mit Average benötigt (aktuell ${ag.n}).`)));
   }
