@@ -1,5 +1,5 @@
 // Service Worker: App-Shell offline verfügbar machen
-const VERSION = 'dpl-v1.1.0';
+const VERSION = 'dpl-v1.1.1';
 const SDK_CACHE = 'dpl-firebase-sdk';
 const ASSETS = [
   './', './index.html', './manifest.webmanifest', './css/app.css',

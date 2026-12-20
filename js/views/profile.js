@@ -173,18 +173,18 @@ function accountCard() {
       return;
     }
     if (!st.user) {
-      box.append(
+      box.append(...[
         h('p', { class: 'small' }, 'Melde dich mit Google an, um dein Profil und alle Daten auf allen Geräten (z. B. Handy und PC) gleich zu halten. Die App funktioniert weiterhin offline; Änderungen werden abgeglichen, sobald du online bist.'),
         btn(st.state === 'loading' ? 'Verbinde …' : 'Mit Google anmelden', { kind: 'primary', iconName: 'user', disabled: st.state === 'loading', onClick: async (ev) => {
           ev.currentTarget.disabled = true;
           try { await signIn(); } catch (e) { toast(e.message, 'error'); draw(); }
         } }),
         st.error ? h('p', { class: 'small fail-text mt' }, st.error) : null,
-        h('p', { class: 'small muted mt' }, 'Beim ersten Anmelden werden die Daten dieses Geräts mit deinem Konto zusammengeführt – es geht nichts verloren.'));
+        h('p', { class: 'small muted mt' }, 'Beim ersten Anmelden werden die Daten dieses Geräts mit deinem Konto zusammengeführt – es geht nichts verloren.')].filter(Boolean));
       return;
     }
     const r = st.result;
-    box.append(
+    box.append(...[
       h('div', { class: 'account-row' },
         st.user.photo ? h('img', { class: 'avatar', src: st.user.photo, alt: '', referrerpolicy: 'no-referrer' }) : h('div', { class: 'avatar' }, icon('user', 20)),
         h('div', { class: 'grow' }, h('strong', {}, st.user.name || 'Angemeldet'), h('div', { class: 'small muted' }, st.user.email || '')),
@@ -199,7 +199,7 @@ function accountCard() {
         btn('Abmelden', { small: true, onClick: async () => {
           if (!(await confirmDialog('Du wirst auf diesem Gerät abgemeldet. Die Daten bleiben auf dem Gerät und in deinem Konto gespeichert.', { title: 'Abmelden?', okLabel: 'Abmelden' }))) return;
           await signOutCloud(); toast('Abgemeldet');
-        } })));
+        } }))].filter(Boolean));
   };
   const onCloud = () => { if (!box.isConnected) { globalThis.removeEventListener('dpl:cloud', onCloud); return; } draw(); };
   globalThis.addEventListener('dpl:cloud', onCloud);
