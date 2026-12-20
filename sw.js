@@ -1,4 +1,4 @@
-﻿// Service Worker: App-Shell offline verfÃ¼gbar machen
+// Service Worker: App-Shell offline verfügbar machen
 const VERSION = 'dpl-v1.0.1';
 const ASSETS = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
@@ -21,7 +21,7 @@ self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
 
-// Stale-while-revalidate fÃ¼r eigene Dateien: sofort aus dem Cache, im Hintergrund aktualisieren
+// Stale-while-revalidate für eigene Dateien: sofort aus dem Cache, im Hintergrund aktualisieren
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
