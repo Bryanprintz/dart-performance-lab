@@ -1,0 +1,18 @@
+rules_version = '2';
+// Jeder angemeldete Nutzer darf ausschließlich seine eigenen Datensätze lesen und schreiben.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{uid}/records/{docId} {
+      allow read, delete: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['store', 'id', 'data', 'hash', 'updatedAt', 'deleted', 'serverAt'])
+        && request.resource.data.store is string
+        && request.resource.data.id is string
+        && request.resource.data.serverAt == request.time;
+    }
+    // Alles andere ist gesperrt.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

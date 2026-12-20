@@ -1,10 +1,12 @@
 // IndexedDB-Zugriffsschicht (persistente lokale Datenbank)
-export const DB_VERSION = 1;
+export const DB_VERSION = 2;
 export const STORES = [
   'settings', 'dailyStats', 'imports', 'games', 'mental', 'exercises',
   'trainingResults', 'trainingPlans', 'setups', 'technique', 'goals',
 ];
-const KEY_PATHS = { settings: 'key' };
+/** Interner Speicher für den Cloud-Abgleich (nicht Teil von Sicherungen). */
+export const META_STORE = 'syncMeta';
+const KEY_PATHS = { settings: 'key', [META_STORE]: 'key' };
 const DATE_INDEXED = ['dailyStats', 'games', 'mental', 'trainingResults', 'technique'];
 
 let dbName = 'dart-performance-lab';
@@ -24,7 +26,7 @@ function open() {
       const req = indexedDB.open(dbName, DB_VERSION);
       req.onupgradeneeded = () => {
         const d = req.result;
-        for (const s of STORES) {
+        for (const s of [...STORES, META_STORE]) {
           if (!d.objectStoreNames.contains(s)) {
             const os = d.createObjectStore(s, { keyPath: KEY_PATHS[s] || 'id' });
             if (DATE_INDEXED.includes(s)) os.createIndex('date', 'date');

@@ -10,8 +10,9 @@ import * as profile from './views/profile.js';
 import * as importView from './views/importView.js';
 import * as report from './views/report.js';
 import { h, icon } from './ui/ui.js';
+import { initCloud } from './sync/cloud.js';
 
-window.DPL_VERSION = '1.0.0';
+window.DPL_VERSION = '1.1.0';
 
 const NAV = [
   { id: 'home', label: 'Start', icon: 'home' },
@@ -99,6 +100,17 @@ const onlineBadge = () => document.body.classList.toggle('offline', !navigator.o
 window.addEventListener('online', onlineBadge);
 window.addEventListener('offline', onlineBadge);
 onlineBadge();
+
+// Cloud-Synchronisation (nur aktiv, wenn ein Firebase-Projekt konfiguriert ist)
+// Änderungen von anderen Geräten sofort anzeigen – außer während einer Eingabe.
+window.addEventListener('dpl:cloud', (e) => {
+  const st = e.detail;
+  if (st.state !== 'ok' || !st.result?.pulled) return;
+  const editing = /^#\/(games\/(new|[^/]+\/edit)|plan\/)/.test(location.hash) || document.querySelector('.modal-overlay')
+    || ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
+  if (!editing) route();
+});
+initCloud().catch((e) => console.warn('Cloud nicht gestartet:', e));
 
 buildNav();
 route();

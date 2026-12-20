@@ -417,3 +417,13 @@ body.report-mode .main { padding-left: 14px; }
   .rep-table tr { break-inside: avoid; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* Konto & Synchronisation */
+.account-row { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.avatar { width: 40px; height: 40px; border-radius: 50%; background: var(--accent-dim); color: var(--accent); display: grid; place-items: center; object-fit: cover; flex: none; }
+.sync-pill { font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 999px; background: rgba(139,148,158,.15); color: var(--muted); white-space: nowrap; }
+.sync-pill.ok { background: var(--accent-dim); color: var(--accent); }
+.sync-pill.syncing, .sync-pill.loading { color: #93c5fd; background: rgba(147,197,253,.12); }
+.sync-pill.error { color: var(--bad); background: rgba(239,68,68,.12); }
+.sync-pill.offline { color: var(--warn); background: rgba(245,158,11,.12); }
+.fail-text { color: var(--bad); }

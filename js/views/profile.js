@@ -8,11 +8,13 @@ import { PROVIDERS } from '../import/sync.js';
 import { historyCard } from './importView.js';
 import { exportCSV } from './games.js';
 import { rerender } from '../router.js';
+import { cloudConfigured, cloudStatus, signIn, signOutCloud, syncNow } from '../sync/cloud.js';
 
 export async function render(root) {
   const data = await loadAll();
   const s = structuredClone(data.settings);
   root.append(pageHeader('Profil & Daten'));
+  root.append(accountCard());
 
   // Spielerprofil
   const pf = h('form', {},
@@ -114,7 +116,9 @@ export async function render(root) {
     });
   });
   root.append(card('Datensicherung & Export', h('div', {},
-    h('p', { class: 'muted small' }, 'Alle Daten liegen ausschließlich lokal in diesem Browser. Erstelle regelmäßig eine Sicherung – z. B. vor einem Gerätewechsel oder dem Löschen der Browserdaten.'),
+    h('p', { class: 'muted small' }, cloudStatus().user
+      ? 'Deine Daten werden mit deinem Konto synchronisiert. Eine zusätzliche Sicherungsdatei schadet trotzdem nicht.'
+      : 'Alle Daten liegen ausschließlich lokal in diesem Browser. Erstelle regelmäßig eine Sicherung – z. B. vor einem Gerätewechsel oder dem Löschen der Browserdaten – oder melde dich oben mit Google an.'),
     h('div', { class: 'row gap wrap' },
       btn('Vollständige Sicherung (JSON)', { kind: 'primary', iconName: 'download', onClick: async () => { const b = await exportBackup(); download(`dart-performance-lab_backup_${todayStr()}.json`, JSON.stringify(b), 'application/json'); toast('Sicherung erstellt'); } }),
       h('label', { class: 'btn', for: 'restore' }, icon('upload', 18), h('span', {}, 'Wiederherstellen'), restoreIn),
@@ -130,10 +134,15 @@ export async function render(root) {
   const anon = h('input', { type: 'checkbox', checked: !!s.privacy.anonymizeExports });
   anon.addEventListener('change', async () => { await saveSettings({ ...data.settings, privacy: { ...data.settings.privacy, anonymizeExports: anon.checked } }); toast('Gespeichert'); });
   root.append(card('Datenschutz', h('div', {},
-    h('ul', { class: 'small' }, h('li', {}, 'Keine Konten, kein Server, keine Tracker: Die App sendet keine Daten an Dritte.'), h('li', {}, 'Daten werden in der lokalen Browser-Datenbank (IndexedDB) gespeichert.')),
+    h('ul', { class: 'small' },
+      h('li', {}, 'Keine Werbung, keine Tracker. Daten werden in der lokalen Browser-Datenbank (IndexedDB) gespeichert.'),
+      h('li', {}, cloudStatus().user
+        ? 'Du bist angemeldet: Deine Daten werden zusätzlich in deinem Konto (Google Firebase) gespeichert, damit sie auf allen Geräten gleich sind. Nur du hast Zugriff darauf.'
+        : 'Ohne Anmeldung verlassen deine Daten dieses Gerät nicht.')),
     h('label', { class: 'check' }, anon, h('span', {}, 'Gegnernamen in CSV-Exporten und Berichten anonymisieren')),
     h('div', { class: 'mt' }, btn('Alle Daten löschen', { kind: 'danger', iconName: 'trash', onClick: async () => {
-      if (!(await confirmDialog('Alle Spiele, Importe, Trainingsdaten, Ziele und Einstellungen werden unwiderruflich gelöscht. Erstelle vorher eine Sicherung, falls du die Daten behalten möchtest.', { title: 'Alle Daten löschen?', okLabel: 'Endgültig löschen', danger: true }))) return;
+      const syncHint = cloudStatus().user ? ' Da du angemeldet bist, werden die Daten auch in deinem Konto und auf allen verbundenen Geräten gelöscht.' : '';
+      if (!(await confirmDialog('Alle Spiele, Importe, Trainingsdaten, Ziele und Einstellungen werden unwiderruflich gelöscht.' + syncHint + ' Erstelle vorher eine Sicherung, falls du die Daten behalten möchtest.', { title: 'Alle Daten löschen?', okLabel: 'Endgültig löschen', danger: true }))) return;
       await wipeAll(); toast('Alle Daten gelöscht'); location.hash = '#/home';
     } })))));
 
@@ -147,6 +156,55 @@ export async function render(root) {
   };
   drawInstall();
   root.append(card('App', h('div', {}, installBox, h('p', { class: 'small muted' }, `Dart Performance Lab · Version ${window.DPL_VERSION || ''} · funktioniert vollständig offline.`))));
+}
+
+const SYNC_LABEL = {
+  loading: 'Verbinde …', idle: 'Bereit', syncing: 'Synchronisiere …', ok: 'Synchronisiert',
+  error: 'Fehler', offline: 'Offline – wird nachgeholt', 'signed-out': 'Nicht angemeldet', off: 'Nicht eingerichtet',
+};
+
+function accountCard() {
+  const box = h('div', { class: 'account' });
+  const draw = () => {
+    const st = cloudStatus();
+    box.innerHTML = '';
+    if (!cloudConfigured()) {
+      box.append(h('p', { class: 'muted small' }, 'Die Anmeldung mit Google ist für diese Installation noch nicht eingerichtet. Deine Daten liegen lokal in diesem Browser.'));
+      return;
+    }
+    if (!st.user) {
+      box.append(
+        h('p', { class: 'small' }, 'Melde dich mit Google an, um dein Profil und alle Daten auf allen Geräten (z. B. Handy und PC) gleich zu halten. Die App funktioniert weiterhin offline; Änderungen werden abgeglichen, sobald du online bist.'),
+        btn(st.state === 'loading' ? 'Verbinde …' : 'Mit Google anmelden', { kind: 'primary', iconName: 'user', disabled: st.state === 'loading', onClick: async (ev) => {
+          ev.currentTarget.disabled = true;
+          try { await signIn(); } catch (e) { toast(e.message, 'error'); draw(); }
+        } }),
+        st.error ? h('p', { class: 'small fail-text mt' }, st.error) : null,
+        h('p', { class: 'small muted mt' }, 'Beim ersten Anmelden werden die Daten dieses Geräts mit deinem Konto zusammengeführt – es geht nichts verloren.'));
+      return;
+    }
+    const r = st.result;
+    box.append(
+      h('div', { class: 'account-row' },
+        st.user.photo ? h('img', { class: 'avatar', src: st.user.photo, alt: '', referrerpolicy: 'no-referrer' }) : h('div', { class: 'avatar' }, icon('user', 20)),
+        h('div', { class: 'grow' }, h('strong', {}, st.user.name || 'Angemeldet'), h('div', { class: 'small muted' }, st.user.email || '')),
+        h('span', { class: `sync-pill ${st.state}` }, SYNC_LABEL[st.state] || st.state)),
+      kv([
+        ['Letzter Abgleich', st.lastSync ? fmtDateTime(st.lastSync) : '–'],
+        r ? ['Zuletzt', `${r.pushed} hochgeladen · ${r.pulled} übernommen${r.conflicts ? ` · ${r.conflicts} Konflikte (neuere Änderung gewinnt)` : ''}`] : null,
+      ]),
+      st.error ? h('p', { class: 'small fail-text' }, st.error) : null,
+      h('div', { class: 'row gap wrap' },
+        btn('Jetzt synchronisieren', { small: true, iconName: 'refresh', disabled: st.state === 'syncing', onClick: async () => { const res = await syncNow(); if (res) toast('Synchronisiert'); } }),
+        btn('Abmelden', { small: true, onClick: async () => {
+          if (!(await confirmDialog('Du wirst auf diesem Gerät abgemeldet. Die Daten bleiben auf dem Gerät und in deinem Konto gespeichert.', { title: 'Abmelden?', okLabel: 'Abmelden' }))) return;
+          await signOutCloud(); toast('Abgemeldet');
+        } })));
+  };
+  const onCloud = () => { if (!box.isConnected) { globalThis.removeEventListener('dpl:cloud', onCloud); return; } draw(); };
+  globalThis.addEventListener('dpl:cloud', onCloud);
+  draw();
+  return card('Konto & Synchronisation', box);
 }
 
 function listEditor(title, items, placeholder, onSave) {

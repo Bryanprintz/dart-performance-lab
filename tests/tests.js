@@ -7,6 +7,8 @@ import { buildUnits, aggregate, effectiveGameStats, unitFromDaily, aGame, person
 import { runCoach, buildReport } from '../js/coach/coach.js';
 import { generatePlan } from '../js/training/planner.js';
 import { evaluateGoal } from '../js/core/goals.js';
+import { syncOnce, memoryRemote, resetSyncState, getSyncState } from '../js/sync/engine.js';
+import { saveSettings } from '../js/core/repo.js';
 
 useDatabase('dpl-test-' + Date.now());
 
@@ -280,5 +282,68 @@ await test('backup', async () => {
 });
 
 await db.deleteDatabase();
+
+section('Cloud-Synchronisation zwischen Geräten');
+await test('sync', async () => {
+  const remote = memoryRemote();
+  const stamp = Date.now();
+  const A = 'dpl-test-syncA-' + stamp, B = 'dpl-test-syncB-' + stamp;
+  const on = async (name) => { useDatabase(name); invalidate(); };
+  // Gerät A: Profil + Spiel + Scolia-Tag
+  await on(A);
+  await saveSettings({ ...(await loadAll()).settings, profile: { name: 'Spieler A', club: 'DC Test' } });
+  const gA = await save('games', { date: '2026-12-01', category: 'league', mode: 501, stats: { avg3: 50 }, legs: [] });
+  await db.put('dailyStats', { id: 'scolia|x01|2026-12-01', date: '2026-12-01', source: 'scolia', metrics: { avg3: { v: 48 } } });
+  let r = await syncOnce(remote, 'u1');
+  ok(r.first && r.pushed === 3 && r.pulled === 0, `Erster Abgleich Gerät A: ${r.pushed} hochgeladen`);
+  // Gerät B (leer): bekommt alles
+  await on(B);
+  r = await syncOnce(remote, 'u1');
+  let d = await loadAll();
+  ok(r.pulled === 3 && d.settings.profile.name === 'Spieler A' && d.games.length === 1 && d.daily.length === 1, 'Neues Gerät übernimmt Profil, Spiele und Scolia-Tage');
+  r = await syncOnce(remote, 'u1');
+  ok(r.pulled === 0 && r.pushed === 0, 'Zweiter Abgleich ohne Änderungen überträgt nichts');
+  // B ändert Spiel, legt Ziel an; A löscht den Scolia-Tag
+  await save('games', { ...d.games[0], stats: { avg3: 55 } });
+  await save('goals', { title: 'Ziel B', type: 'manual' });
+  await syncOnce(remote, 'u1');
+  await on(A);
+  await db.delete('dailyStats', 'scolia|x01|2026-12-01');
+  r = await syncOnce(remote, 'u1');
+  d = await loadAll();
+  ok(d.games[0].stats.avg3 === 55 && d.goals.length === 1 && r.pushed === 1, 'Gerät A übernimmt Änderungen von B und lädt Löschung hoch');
+  await on(B);
+  await syncOnce(remote, 'u1');
+  d = await loadAll();
+  ok(d.daily.length === 0, 'Löschung kommt auf Gerät B an');
+  // Konflikt: beide ändern dasselbe Spiel – neuere Änderung gewinnt
+  await save('games', { ...d.games[0], notes: 'B alt', updatedAt: 0 });
+  const gB = (await loadAll()).games[0];
+  await db.put('games', { ...gB, notes: 'B', updatedAt: Date.now() - 60000 });
+  await on(A);
+  const gA2 = (await loadAll()).games[0];
+  await db.put('games', { ...gA2, notes: 'A neuer', updatedAt: Date.now() });
+  await syncOnce(remote, 'u1');
+  await on(B);
+  r = await syncOnce(remote, 'u1');
+  d = await loadAll();
+  ok(r.conflicts === 1 && d.games[0].notes === 'A neuer', 'Konflikt: jüngere Änderung gewinnt');
+  // Anderes Konto: getrennte Daten, kein Vermischen
+  const remote2 = memoryRemote();
+  r = await syncOnce(remote2, 'u2');
+  ok(r.first && r.pushed > 0 && remote.docs.size > 0, 'Kontowechsel startet einen neuen Erstabgleich');
+  // Abmelden setzt nur den Abgleichstand zurück
+  await resetSyncState();
+  ok((await loadAll()).games.length === 1 && !(await getSyncState()), 'Abmelden behält lokale Daten');
+  // Fehler beim Hochladen ändert lokal nichts
+  const failing = { pull: remote.pull, push: async () => { throw new Error('offline'); } };
+  await save('games', { ...(await loadAll()).games[0], notes: 'lokal' });
+  let threw = false; try { await syncOnce(failing, 'u1'); } catch { threw = true; }
+  ok(threw && (await loadAll()).games[0].notes === 'lokal', 'Fehlgeschlagener Upload: lokale Änderung bleibt erhalten');
+  ok(gA.id === (await loadAll()).games[0].id, 'Spiel-ID bleibt geräteübergreifend gleich');
+  await db.deleteDatabase(B);
+  await on(A); await db.deleteDatabase(A);
+});
+
 document.getElementById('summary').innerHTML = `<span class="${fail ? 'fail' : 'pass'}">${pass} bestanden, ${fail} fehlgeschlagen${skipped ? `, ${skipped} übersprungen` : ''}</span>`;
 window.__testResults = { pass, fail, skipped, results };

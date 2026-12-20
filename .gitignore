@@ -3,5 +3,6 @@ tests/fx/
 *.csv
 # Datensicherungen der App
 dart-performance-lab-backup*.json
+dart-performance-lab_backup_*.json
 .DS_Store
 Thumbs.db
