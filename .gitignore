@@ -1,0 +1,7 @@
+# Persönliche Scolia-Exporte (nur lokal für die Tests)
+tests/fx/
+*.csv
+# Datensicherungen der App
+dart-performance-lab-backup*.json
+.DS_Store
+Thumbs.db
